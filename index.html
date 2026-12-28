@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FE002 發酵時間軸</title>
+<meta name="claude:search" content="A mobile timeline tool for a 500 L E. coli fermentation run. You enter three anchor clock times — pre-culture start, main culture start and the end of the temperature shift — and it converts every required culture-hour into a real clock time, shows a live NOW marker sliding down one long vertical timeline, and lists what to do at each hour. You can add your own hour notes and log real events with one tap, then fine-tune their times. Also known as a fermentation run clock, culture hour converter or batch timeline tracker.">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0d1014; --card:#161b23; --card2:#1b222c; --line:#29323f; --line2:#38445a;
+  --tx:#e9eef5; --tx2:#a3b0c2; --tx3:#73819a;
+  --ac:#62b0ea; --ac2:#7ee0c0; --wn:#f3bc45; --dg:#f27a7a; --ok:#6ed196; --pk:#c792ea;
+  --now:#ff5f6d;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--tx);
+  font-family:"Noto Sans TC",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  font-size:16px;line-height:1.7}
+.wrap{max-width:720px;margin:0 auto;
+  padding:0 max(14px,env(safe-area-inset-left)) calc(110px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-right))}
+button{font:inherit;cursor:pointer}
+input,textarea,select{font:inherit;color:var(--tx);background:#0b0f14;border:1px solid var(--line2);
+  border-radius:9px;padding:9px 11px;width:100%}
+input[type=datetime-local]{min-height:44px}
+textarea{resize:vertical;min-height:62px;line-height:1.6}
+label{display:block;font-size:13px;color:var(--tx3);margin:0 0 4px}
+
+/* ---------- sticky top ---------- */
+.top{position:sticky;top:0;z-index:40;background:rgba(13,16,20,.97);backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--line);
+  margin:0 calc(-1 * max(14px,env(safe-area-inset-left)));
+  padding:10px max(14px,env(safe-area-inset-left)) 9px}
+.clock{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.clock .t{font-size:27px;font-weight:700;letter-spacing:.5px;line-height:1.2;
+  font-variant-numeric:tabular-nums}
+.clock .d{font-size:13px;color:var(--tx3)}
+.el{display:flex;gap:6px;margin-top:7px;overflow-x:auto;scrollbar-width:none}
+.el::-webkit-scrollbar{display:none}
+.el .p{flex:0 0 auto;background:var(--card);border:1px solid var(--line);border-radius:9px;
+  padding:4px 10px;font-size:13px;color:var(--tx3);white-space:nowrap}
+.el .p b{font-variant-numeric:tabular-nums;font-weight:500}
+.el .p.pre b{color:var(--ac2)} .el .p.main b{color:var(--wn)} .el .p.shift b{color:var(--pk)}
+.el .p.off{opacity:.45}
+.bar{display:flex;gap:6px;margin-top:9px}
+.bar button{flex:1;background:var(--card);border:1px solid var(--line2);color:var(--tx2);
+  border-radius:9px;height:38px;font-size:13.5px}
+.bar button.on{background:var(--ac);border-color:var(--ac);color:#06121d;font-weight:500}
+
+h2{font-size:18px;margin:26px 0 8px;padding-left:10px;border-left:3px solid var(--ac);line-height:1.5}
+.lead{color:var(--tx2);font-size:14.5px;margin:0 0 14px}
+
+/* ---------- setup ---------- */
+details.box{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:12px 0;overflow:hidden}
+details.box[open]{background:var(--card2);border-color:var(--line2)}
+details.box>summary{list-style:none;padding:14px 15px;font-weight:500;display:flex;gap:10px;align-items:center}
+details.box>summary::-webkit-details-marker{display:none}
+details.box>summary::before{content:"▸";color:var(--ac);transition:transform .15s}
+details.box[open]>summary::before{transform:rotate(90deg)}
+.box .in{padding:0 15px 15px;border-top:1px solid var(--line);padding-top:13px}
+.anch{margin:0 0 15px}
+.anch:last-child{margin-bottom:0}
+.anch .hd{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.anch .dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto}
+.anch.pre .dot{background:var(--ac2)} .anch.main .dot{background:var(--wn)} .anch.shift .dot{background:var(--pk)}
+.anch .nm{font-size:15px;font-weight:500}
+.anch .row{display:flex;gap:7px}
+.anch .row input{flex:1}
+.anch .row button{flex:0 0 auto;background:var(--card);border:1px solid var(--line2);color:var(--ac);
+  border-radius:9px;padding:0 13px;font-size:14px}
+.anch .sg{font-size:12.5px;color:var(--tx3);margin-top:5px}
+.anch .sg a{color:var(--ac);text-decoration:none;border-bottom:1px dotted var(--ac);cursor:pointer}
+
+/* ---------- timeline ---------- */
+.trk{margin:22px 0 0}
+.trk .th{display:flex;align-items:center;gap:9px;margin:0 0 4px;position:sticky;top:var(--stick,128px);
+  z-index:20;background:rgba(13,16,20,.97);backdrop-filter:blur(8px);padding:7px 0 6px}
+.trk .th .dot{width:11px;height:11px;border-radius:50%;flex:0 0 auto}
+.trk.pre .th .dot{background:var(--ac2)} .trk.main .th .dot{background:var(--wn)} .trk.shift .th .dot{background:var(--pk)}
+.trk .th h3{margin:0;font-size:16.5px;font-weight:500;flex:1}
+.trk .th .sm{font-size:12.5px;color:var(--tx3);font-variant-numeric:tabular-nums}
+.tl{position:relative;padding-left:22px;margin:0}
+.tl::before{content:"";position:absolute;left:4px;top:4px;bottom:4px;width:2px;background:var(--line)}
+.trk.pre .tl::before{background:linear-gradient(var(--ac2),var(--line))}
+.trk.main .tl::before{background:linear-gradient(var(--wn),var(--line))}
+.trk.shift .tl::before{background:linear-gradient(var(--pk),var(--line))}
+
+.mi{position:relative;padding:9px 0;border-bottom:1px solid rgba(41,50,63,.6)}
+.mi:last-child{border-bottom:none}
+.mi::before{content:"";position:absolute;left:-22px;top:17px;width:9px;height:9px;border-radius:50%;
+  background:var(--line2);box-shadow:0 0 0 3px var(--bg)}
+.mi.key::before{background:var(--wn);width:11px;height:11px;left:-23px}
+.mi.past{opacity:.5}
+.mi.done{opacity:.4}
+.mi.done .ti,.mi.done .hr{text-decoration:line-through}
+.mi .r1{display:flex;gap:10px;align-items:baseline}
+.mi .hr{flex:0 0 auto;font-size:13px;color:var(--tx3);font-variant-numeric:tabular-nums;min-width:3.6em}
+.trk.pre .mi.key .hr{color:var(--ac2)} .trk.main .mi.key .hr{color:var(--wn)} .trk.shift .mi.key .hr{color:var(--pk)}
+.mi .ck{flex:0 0 auto;width:22px;height:22px;border:1.5px solid var(--line2);border-radius:6px;
+  background:none;color:var(--ok);font-size:14px;line-height:19px;text-align:center;padding:0;margin-left:auto}
+.mi.done .ck{border-color:var(--ok);background:rgba(110,209,150,.12)}
+.mi .ti{font-size:15.5px;line-height:1.55;flex:1}
+.mi .ab{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.3px;
+  margin:2px 0 0 0;color:var(--tx)}
+.mi .ab .dy{font-size:12.5px;color:var(--tx3);font-weight:400;margin-left:6px}
+.mi .de{font-size:14px;color:var(--tx2);line-height:1.7;margin:3px 0 0}
+.mi .tg{display:inline-block;font-size:11.5px;border:1px solid var(--line2);border-radius:5px;
+  padding:0 6px;color:var(--tx3);margin-right:5px;vertical-align:1px}
+.mi .tg.s{color:var(--ac);border-color:#2b4a63}
+.mi .tg.j{color:var(--wn);border-color:#5a4a1e}
+.mi .tg.u{color:var(--ac2);border-color:#255046}
+.mi .tg.w{color:var(--dg);border-color:#5e2b2b}
+.mi .del{background:none;border:none;color:var(--tx3);font-size:13px;padding:2px 0;margin-top:2px}
+.mi.rec .ti{font-size:14px;color:var(--tx2)}
+.mi.rec .ab{font-size:15.5px;font-weight:500;color:var(--tx2)}
+
+.nowline{position:relative;margin:4px 0;padding:0}
+.nowline::before{content:"";position:absolute;left:-22px;top:50%;width:15px;height:15px;border-radius:50%;
+  background:var(--now);box-shadow:0 0 0 4px var(--bg),0 0 14px rgba(255,95,109,.65);transform:translateY(-50%)}
+.nowline .ln{border-top:2px solid var(--now);position:relative}
+.nowline .lb{position:absolute;right:0;top:-11px;background:var(--now);color:#2a0409;font-size:11.5px;
+  font-weight:700;border-radius:5px;padding:1px 7px;letter-spacing:.4px}
+
+.empty{color:var(--tx3);font-size:14px;padding:10px 0}
+
+/* ---------- events ---------- */
+.ev{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
+.ev .et{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+.ev .eh{font-size:12.5px;color:var(--tx3);margin:1px 0 7px;font-variant-numeric:tabular-nums}
+.ev textarea{margin-bottom:8px}
+.ev .act{display:flex;gap:7px}
+.ev .act button{flex:0 0 auto;background:#0b0f14;border:1px solid var(--line2);color:var(--tx2);
+  border-radius:8px;height:34px;padding:0 12px;font-size:13px}
+.ev .act button.dl{color:var(--dg);border-color:#4a2a2a;margin-left:auto}
+.ev .edit{display:none;margin-top:8px}
+.ev.on .edit{display:block}
+
+.fab{position:fixed;left:0;right:0;bottom:0;z-index:50;
+  background:linear-gradient(transparent,rgba(13,16,20,.9) 24%);
+  padding:16px max(14px,env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom))}
+.fab .inner{max-width:720px;margin:0 auto;display:flex;gap:8px}
+.fab button{flex:1;height:50px;border-radius:13px;border:none;font-size:16px;font-weight:600}
+.fab .rec{background:var(--now);color:#2a0409}
+.fab .jmp{flex:0 0 auto;width:54px;background:var(--card2);border:1px solid var(--line2);color:var(--tx2);font-size:19px}
+
+.add{display:flex;gap:7px;margin-top:10px}
+.add select{flex:0 0 auto;width:34%}
+.add input.h{flex:0 0 auto;width:23%}
+.add input.t{flex:1}
+.addbtn{width:100%;margin-top:7px;background:var(--card2);border:1px solid var(--line2);color:var(--ac);
+  border-radius:9px;height:40px;font-size:14px}
+footer{margin-top:30px;padding-top:14px;border-top:1px solid var(--line);color:var(--tx3);font-size:12.5px;line-height:1.7}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="top" id="top">
+  <div class="clock">
+    <span class="t" id="nowT">--:--:--</span>
+    <span class="d" id="nowD"></span>
+  </div>
+  <div class="el" id="elapsed"></div>
+  <div class="bar">
+    <button data-v="all" class="on">全部</button>
+    <button data-v="pre">預培養</button>
+    <button data-v="main">主培養</button>
+    <button data-v="shift">溫降後</button>
+  </div>
+</div>
+
+<details class="box" id="setupBox">
+  <summary>⏱ 設定三個起算時間</summary>
+  <div class="in" id="anchors"></div>
+</details>
+
+<details class="box">
+  <summary>➕ 自訂提醒（指定培養時數）</summary>
+  <div class="in">
+    <div class="add">
+      <select id="nTrack">
+        <option value="pre">預培養</option>
+        <option value="main" selected>主培養</option>
+        <option value="shift">溫降後</option>
+      </select>
+      <input class="h" id="nHour" type="text" inputmode="decimal" placeholder="時數">
+      <input class="t" id="nText" type="text" placeholder="要注意什麼">
+    </div>
+    <button class="addbtn" id="addNote">加入提醒</button>
+    <p class="lead" style="margin:10px 0 0">例：主培養 7.5 h「確認 DO 是否已降到 10% 以下」。時數可用小數，也可以是負數（起算前）。</p>
+  </div>
+</details>
+
+<div id="tracks"></div>
+
+<h2 id="evH">實際發生的事件</h2>
+<p class="lead">按下方紅色按鈕記下當下時間，再補寫內容；時間可事後微調。</p>
+<div id="events"></div>
+
+<footer>
+  時間點依 EG74032 Study Protocol AB-UM-01-000002 Attachment 2（Cell Culture and Fermentation Process，1223 版）。<br>
+  資料只存在這支手機的瀏覽器裡，換裝置看不到。正式紀錄仍以批次紀錄正本為準。
+</footer>
+</div>
+
+<div class="fab"><div class="inner">
+  <button class="rec" id="recBtn">⏺ 記錄現在時間</button>
+  <button class="jmp" id="jmpBtn" title="跳到現在">⤓</button>
+</div></div>
+
+<script>
+/* ===================== 內建時間點 ===================== */
+const TRACKS=[
+ {id:'pre',  name:'預培養 FE001（75 L）', anchor:'接種完成（pre-culture start）', step:'023030'},
+ {id:'main', name:'主培養 FE002（500 L）', anchor:'接種完成（main culture start）', step:'023060'},
+ {id:'shift',name:'溫降後 T0–T18',        anchor:'溫度到達 20.0°C（溫降完成）',   step:'023060'}
+];
+
+const S=(h,n)=>({h,t:`${n} 取樣`,d:'10 mL 培養液測 OD600，並填逐時記錄表（溫度／pH／攪拌／pO₂／通氣／酸鹼與進料累積量／培養液重）。',g:['s']});
+
+const BUILT={
+ pre:[
+  {h:-2,  t:'初始條件維持 > 2.0 h', d:'30.0°C／100 rpm／1 vvm Air／0.1 bar，接種前要先穩定 2 小時以上。', g:['u'], key:1},
+  {h:-0.5,t:'接種前確認', d:'線上 vs 離線 pH 比對（差 > 0.05 要重校線上）→ pH 調整完 ≥ 10 min 再校 pO₂ 100% → 量搖瓶 OD600。', g:['j']},
+  {h:0,   t:'接種（0 h）', d:'17.5 mL 入 1 L 瓶 → 轉 500 mL 入槽，接種後總重 35.0 ± 0.4 kg。接種完成後 3 分鐘取 0 h 樣。', g:['u'], key:1},
+  S(16,'16 h'), S(16.5,'16.5 h'),
+  {h:17, t:'17 h 取樣 · OD600 判定點', d:'培養時間 17.0 ± 1.0 h。OD600 > 3 才可轉槽；此時 500 L 槽應已完成前置與 pH／pO₂ 校正。', g:['s','j'], key:1},
+  S(17.5,'17.5 h'),
+  {h:18, t:'18 h · 培養時間上限', d:'文件規定預培養 16–18 h。若 OD600 仍未達 3，需判定處理。', g:['s','w'], key:1}
+ ],
+ main:[
+  {h:-2, t:'初始條件維持 > 2.0 h', d:'37.0°C／190 rpm／1 vvm Air／0.1 bar，接種前穩定 2 小時以上。', g:['u'], key:1},
+  {h:-0.5,t:'接種前確認', d:'接 Feeding 1／2-2／NH₄OH／HCl／消泡劑並記初始毛重 → Batch medium pH 比對、必要時調到 7.0 ± 0.1 → 靜置 ≥ 10 min 校 pO₂ 100% → 量預培養 OD600（> 3）。', g:['j']},
+  {h:0,  t:'接種（主培養 0 h）', d:'FE001 設 7.8 kg，以 XFER_OUT_HARVEST（PH204）轉入；接種後總重 203 kg（201–205）。完成後 3 分鐘取 0 h 樣。', g:['u'], key:1},
+  {h:0,  t:'⚠ pH 控制何時開？', d:'新版 2.2 寫「接種時設定點改為 7.0 ± 0.5」（等於 0 h 已開）；舊版 PBR 寫第 3 h 跟 Feeding 1 一起開。文件沒有這個動作的紀錄欄，執行前要確認。', g:['w']},
+  S(2,'2 h'),
+  {h:3,  t:'Feeding 1 開始', d:'Feeding medium 1，3958 ± 198 g/h，跑 1.5 h。同時取 3 h 樣。', g:['s','u'], key:1},
+  {h:4.5,t:'Feeding 1 第二段', d:'速率轉 4679 ± 234 g/h，跑 1.5 h。同時取 4.5 h 樣。', g:['s','u'], key:1},
+  {h:6,  t:'Feeding 1 第三段', d:'速率轉 9526 ± 476 g/h，跑 3.0 h。同時取 6 h 樣。', g:['s','u'], key:1},
+  {h:9,  t:'溫降 + Feeding 2-2（順序固定）', d:'① 溫度 37.0 → 20.0°C 並停 Feeding 1 ② 關 pH 控制（記下關閉時間） ③ 起 Feeding Program 2（Feeding medium 2-2，2869 ± 143 g/h，18 h）。同時取 9 h 樣。到 20.0°C 後切到「溫降後」時間軸。', g:['s','u','j'], key:1},
+  {h:27, t:'Feeding 2-2 預計結束', d:'第 9 h 起跑 18 h。實際以進料前後毛重結算。', g:['u']}
+ ],
+ shift:[
+  {h:0,  t:'T0 · 溫降完成', d:'重啟 pH 控制並設 7.75 ± 0.25（記下啟動時間）。DO 充足時攪拌自 390 漸降到 315 rpm、通氣 1.5 → 1.0 vvm。取 T0 樣。', g:['s','u'], key:1},
+  S(1,'T1'),S(2,'T2'),S(3,'T3'),S(4,'T4'),S(5,'T5'),S(6,'T6'),S(7,'T7'),S(8,'T8'),S(9,'T9'),
+  S(10,'T10'),S(11,'T11'),S(12,'T12'),S(13,'T13'),S(14,'T14'),
+  {h:15, t:'Harvest line SIP 最晚開始', d:'HARVEST_LINE（PH115）要在收穫開始前至少 3 小時執行。若打算 T18 就收，最晚 T15 要開始。', g:['u','j'], key:1},
+  S(15,'T15'),S(16,'T16'),S(17,'T17'),
+  {h:18, t:'T18 · 收穫判定', d:'兩條都要成立：溫降到 20.0°C 後 ≥ 18 h，且 OD600 ≥ 80。取 10 mL 確認最終 OD600。（步驟表誤寫 Or，應為 And）', g:['s','j'], key:1},
+  {h:18, t:'收穫前取樣：濕菌重', d:'取 700 g 培養液，於 BZH-B53901 分裝送測濕菌重（MiPS）。', g:['s']},
+  {h:18, t:'收穫作業', d:'降溫 20.0 → 10.0 ± 1.0°C → 停 pH／pO₂ 控制與進料、攪拌調到 65 rpm → 每次 25 kg 以 XFER_OUT_HARVEST（PH204）轉出 → 全部轉完後結批。', g:['u'], key:1}
+ ]
+};
+// 進料逐時記錄點（預設收起）
+for(let h=3.5;h<9;h+=0.5) BUILT.main.push({h,t:`Feeding 1 記錄（${h} h）`,d:'填實際進料速率 (g/h) 與泵設定 (rpm)。',g:[],rec:1});
+for(let h=10;h<=27;h++) BUILT.main.push({h,t:`Feeding 2-2 記錄（${h} h）`,d:'填實際進料速率 (g/h) 與泵設定 (rpm)。',g:[],rec:1});
+Object.values(BUILT).forEach(a=>a.sort((x,y)=>x.h-y.h||(x.rec?1:0)-(y.rec?1:0)));
+
+/* ===================== 狀態 ===================== */
+const DEF={anchors:{pre:'',main:'',shift:''},notes:[],events:[],done:{},view:'all',showRec:false};
+let S_=JSON.parse(JSON.stringify(DEF));
+const LS='fe002-timeline-v1';
+function load(){try{const r=localStorage.getItem(LS);if(r)S_=Object.assign(JSON.parse(JSON.stringify(DEF)),JSON.parse(r));}catch(e){}}
+function save(){try{localStorage.setItem(LS,JSON.stringify(S_));}catch(e){}window.claude?.hot?.snapshot?.(()=>S_);}
+const uid=()=>Math.random().toString(36).slice(2,9);
+
+/* ===================== 時間工具 ===================== */
+const pad=n=>String(n).padStart(2,'0');
+function toLocalInput(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes());}
+function parseAnchor(v){if(!v)return null;const d=new Date(v);return isNaN(d)?null:d;}
+function addH(d,h){return new Date(d.getTime()+h*3600000);}
+const WD=['日','一','二','三','四','五','六'];
+function fmtAbs(d,base){
+  const s=pad(d.getHours())+':'+pad(d.getMinutes());
+  const d0=new Date(base.getFullYear(),base.getMonth(),base.getDate());
+  const d1=new Date(d.getFullYear(),d.getMonth(),d.getDate());
+  const dd=Math.round((d1-d0)/86400000);
+  let tag=(d.getMonth()+1)+'/'+d.getDate()+'（'+WD[d.getDay()]+'）';
+  if(dd!==0)tag+=dd>0?` +${dd}天`:` ${dd}天`;
+  return {s,tag};
+}
+function fmtH(h){
+  const a=Math.abs(h), sg=h<0?'−':'';
+  if(Number.isInteger(a))return sg+a+' h';
+  return sg+a.toFixed(1)+' h';
+}
+function fmtDur(ms){
+  const neg=ms<0; ms=Math.abs(ms);
+  const H=Math.floor(ms/3600000), M=Math.floor(ms%3600000/60000);
+  return (neg?'−':'')+H+' h '+pad(M)+' m';
+}
+
+/* ===================== 繪製：起算時間 ===================== */
+function renderAnchors(){
+  const box=document.getElementById('anchors');
+  box.innerHTML=TRACKS.map(t=>`
+    <div class="anch ${t.id}">
+      <div class="hd"><span class="dot"></span><span class="nm">${t.name}</span></div>
+      <label>${t.anchor}</label>
+      <div class="row">
+        <input type="datetime-local" id="a-${t.id}" value="${S_.anchors[t.id]||''}">
+        <button data-now="${t.id}">現在</button>
+      </div>
+      <div class="sg" id="sg-${t.id}"></div>
+    </div>`).join('');
+  TRACKS.forEach(t=>{
+    box.querySelector('#a-'+t.id).addEventListener('change',e=>{S_.anchors[t.id]=e.target.value;save();renderAll();});
+  });
+  box.querySelectorAll('[data-now]').forEach(b=>b.addEventListener('click',()=>{
+    const id=b.dataset.now, v=toLocalInput(new Date());
+    S_.anchors[id]=v; box.querySelector('#a-'+id).value=v; save(); renderAll();
+  }));
+  // 建議值
+  const m=parseAnchor(S_.anchors.main), p=parseAnchor(S_.anchors.pre);
+  const sg=(id,html)=>{const el=box.querySelector('#sg-'+id); if(el)el.innerHTML=html;};
+  if(p&&!S_.anchors.main) sg('main',`預培養 17 h 後約 <a data-set="main" data-v="${toLocalInput(addH(p,17))}">${fmtAbs(addH(p,17),new Date()).s}</a> 轉槽`);
+  if(m&&!S_.anchors.shift) sg('shift',`主培養 9 h 開始溫降，約 <a data-set="shift" data-v="${toLocalInput(addH(m,10))}">${fmtAbs(addH(m,10),new Date()).s}</a> 到溫（估 1 h）`);
+  box.querySelectorAll('[data-set]').forEach(a=>a.addEventListener('click',()=>{
+    S_.anchors[a.dataset.set]=a.dataset.v; save(); renderAnchors(); renderAll();
+  }));
+}
+
+/* ===================== 繪製：時間軸 ===================== */
+let nowTick=new Date();
+function items(tid){
+  const extra=S_.notes.filter(n=>n.track===tid).map(n=>({h:+n.hour,t:n.text,d:'',g:['c'],cid:n.id}));
+  let all=BUILT[tid].concat(extra);
+  if(!S_.showRec) all=all.filter(x=>!x.rec);
+  return all.sort((a,b)=>a.h-b.h||(a.rec?1:0)-(b.rec?1:0));
+}
+const TAGN={s:'取樣',j:'判定',u:'操作',w:'待確認',c:'自訂'};
+
+function renderTracks(){
+  const host=document.getElementById('tracks');
+  const now=nowTick;
+  host.innerHTML=TRACKS.filter(t=>S_.view==='all'||S_.view===t.id).map(t=>{
+    const a=parseAnchor(S_.anchors[t.id]);
+    const list=items(t.id);
+    const el=a?(now-a)/3600000:null;
+    let rows='',placed=false;
+    list.forEach((m,i)=>{
+      const key='k-'+t.id+'-'+(m.cid||(m.h+'-'+m.t));
+      const done=!!S_.done[key];
+      if(a&&!placed&&el<m.h){ rows+=nowRow(el); placed=true; }
+      const abs=a?addH(a,m.h):null;
+      const f=abs?fmtAbs(abs,now):null;
+      const past=a&&el>=m.h;
+      rows+=`<div class="mi ${m.key?'key':''} ${m.rec?'rec':''} ${past?'past':''} ${done?'done':''}" data-k="${key}">
+        <div class="r1">
+          <span class="hr">${fmtH(m.h)}</span>
+          <span class="ti">${m.g.map(g=>`<span class="tg ${g}">${TAGN[g]||g}</span>`).join('')}${esc(m.t)}</span>
+          <button class="ck" data-ck="${key}">${done?'✓':''}</button>
+        </div>
+        ${abs?`<div class="ab">${f.s}<span class="dy">${f.tag}</span></div>`:''}
+        ${m.d?`<div class="de">${m.d}</div>`:''}
+        ${m.cid?`<button class="del" data-del="${m.cid}">刪除這條提醒</button>`:''}
+      </div>`;
+    });
+    if(a&&!placed) rows+=nowRow(el);
+    if(!a) rows=`<div class="empty">尚未設定起算時間 — 只顯示相對時數。</div>`+rows;
+    return `<div class="trk ${t.id}">
+      <div class="th"><span class="dot"></span><h3>${t.name}</h3>
+        <span class="sm">${a?fmtDur(now-a):'未設定'}</span></div>
+      <div class="tl">${rows}</div>
+    </div>`;
+  }).join('')
+  + `<button class="addbtn" id="togRec">${S_.showRec?'隱藏':'顯示'}進料逐時記錄點（每 0.5 / 1 h）</button>`;
+
+  host.querySelectorAll('[data-ck]').forEach(b=>b.addEventListener('click',()=>{
+    const k=b.dataset.ck; S_.done[k]=!S_.done[k]; if(!S_.done[k])delete S_.done[k]; save(); renderTracks();
+  }));
+  host.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',()=>{
+    S_.notes=S_.notes.filter(n=>n.id!==b.dataset.del); save(); renderTracks();
+  }));
+  document.getElementById('togRec').addEventListener('click',()=>{S_.showRec=!S_.showRec;save();renderTracks();});
+}
+function nowRow(el){
+  return `<div class="nowline" id="nowMark"><div class="ln"><span class="lb">NOW ${el>=0?fmtH(Math.round(el*10)/10):fmtH(Math.round(el*10)/10)}</span></div></div>`;
+}
+function esc(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+
+/* ===================== 繪製：頂部 ===================== */
+function renderTop(){
+  const n=nowTick;
+  document.getElementById('nowT').textContent=pad(n.getHours())+':'+pad(n.getMinutes())+':'+pad(n.getSeconds());
+  document.getElementById('nowD').textContent=(n.getMonth()+1)+'/'+n.getDate()+'（'+WD[n.getDay()]+'）';
+  document.getElementById('elapsed').innerHTML=TRACKS.map(t=>{
+    const a=parseAnchor(S_.anchors[t.id]);
+    const nm={pre:'預培養',main:'主培養',shift:'溫降後'}[t.id];
+    return `<span class="p ${t.id} ${a?'':'off'}">${nm} <b>${a?fmtDur(n-a):'—'}</b></span>`;
+  }).join('');
+}
+
+/* ===================== 事件紀錄 ===================== */
+function renderEvents(){
+  const host=document.getElementById('events');
+  const evs=[...S_.events].sort((a,b)=>new Date(b.time)-new Date(a.time));
+  if(!evs.length){host.innerHTML=`<div class="empty">還沒有紀錄。</div>`;return;}
+  host.innerHTML=evs.map(e=>{
+    const d=new Date(e.time);
+    const rel=TRACKS.map(t=>{
+      const a=parseAnchor(S_.anchors[t.id]); if(!a)return null;
+      const nm={pre:'預培養',main:'主培養',shift:'T'}[t.id];
+      const h=(d-a)/3600000;
+      return nm+' '+(Math.round(h*10)/10)+' h';
+    }).filter(Boolean).join('　·　');
+    return `<div class="ev" data-id="${e.id}">
+      <div class="et">${pad(d.getHours())}:${pad(d.getMinutes())}　<span style="font-size:13px;color:var(--tx3);font-weight:400">${(d.getMonth()+1)}/${d.getDate()}</span></div>
+      <div class="eh">${rel||'尚未設定起算時間'}</div>
+      <textarea data-tx="${e.id}" placeholder="發生了什麼？">${esc(e.text||'')}</textarea>
+      <div class="act">
+        <button data-ed="${e.id}">改時間</button>
+        <button class="dl" data-rm="${e.id}">刪除</button>
+      </div>
+      <div class="edit"><label>實際發生時間</label><input type="datetime-local" data-tm="${e.id}" value="${toLocalInput(d)}"></div>
+    </div>`;
+  }).join('');
+  host.querySelectorAll('[data-tx]').forEach(t=>t.addEventListener('input',()=>{
+    const e=S_.events.find(x=>x.id===t.dataset.tx); if(e){e.text=t.value;save();}
+  }));
+  host.querySelectorAll('[data-ed]').forEach(b=>b.addEventListener('click',()=>{
+    b.closest('.ev').classList.toggle('on');
+  }));
+  host.querySelectorAll('[data-tm]').forEach(i=>i.addEventListener('change',()=>{
+    const e=S_.events.find(x=>x.id===i.dataset.tm);
+    if(e&&i.value){e.time=new Date(i.value).toISOString();save();renderEvents();}
+  }));
+  host.querySelectorAll('[data-rm]').forEach(b=>b.addEventListener('click',()=>{
+    S_.events=S_.events.filter(x=>x.id!==b.dataset.rm); save(); renderEvents();
+  }));
+}
+
+/* ===================== 事件綁定 ===================== */
+function renderAll(){renderTop();renderTracks();renderEvents();}
+
+document.querySelectorAll('.bar button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.bar button').forEach(x=>x.classList.toggle('on',x===b));
+  S_.view=b.dataset.v; save(); renderTracks();
+}));
+
+document.getElementById('addNote').addEventListener('click',()=>{
+  const tr=document.getElementById('nTrack').value;
+  const h=parseFloat(document.getElementById('nHour').value);
+  const tx=document.getElementById('nText').value.trim();
+  if(isNaN(h)||!tx){document.getElementById('nHour').focus();return;}
+  S_.notes.push({id:uid(),track:tr,hour:h,text:tx});
+  document.getElementById('nHour').value='';document.getElementById('nText').value='';
+  save();renderTracks();
+});
+
+document.getElementById('recBtn').addEventListener('click',()=>{
+  const e={id:uid(),time:new Date().toISOString(),text:''};
+  S_.events.unshift(e); save(); renderEvents();
+  document.getElementById('evH').scrollIntoView({behavior:'smooth',block:'start'});
+  setTimeout(()=>{const t=document.querySelector(`[data-tx="${e.id}"]`);t&&t.focus();},450);
+});
+
+document.getElementById('jmpBtn').addEventListener('click',()=>{
+  const m=document.getElementById('nowMark');
+  if(m)m.scrollIntoView({behavior:'smooth',block:'center'});
+  else document.getElementById('setupBox').setAttribute('open','');
+});
+
+/* 讓頂部 sticky 高度跟著變 */
+function stick(){document.documentElement.style.setProperty('--stick',document.getElementById('top').offsetHeight+'px');}
+
+/* 匯出 */
+addEventListener('claude:export',e=>{
+  e.detail.setRows('#events',[...S_.events].sort((a,b)=>new Date(a.time)-new Date(b.time)).map(x=>{
+    const d=new Date(x.time);
+    const r={'時間':`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`,'內容':x.text||''};
+    TRACKS.forEach(t=>{const a=parseAnchor(S_.anchors[t.id]);
+      r[{pre:'預培養 h',main:'主培養 h',shift:'T+ h'}[t.id]]=a?String(Math.round((d-a)/360000)/10):'';});
+    return r;
+  }));
+});
+
+/* 啟動 */
+const h=window.claude?.hot;
+function start(d){
+  load();
+  if(d&&d.anchors)S_=Object.assign(S_,d);
+  if(!S_.anchors.pre&&!S_.anchors.main&&!S_.anchors.shift)document.getElementById('setupBox').setAttribute('open','');
+  document.querySelectorAll('.bar button').forEach(x=>x.classList.toggle('on',x.dataset.v===S_.view));
+  document.getElementById('nTrack').value='main';
+  renderAnchors();renderAll();stick();
+  setInterval(()=>{nowTick=new Date();renderTop();},1000);
+  setInterval(()=>{nowTick=new Date();renderTracks();},60000);
+  addEventListener('resize',stick);
+  setTimeout(()=>{const m=document.getElementById('nowMark');m&&m.scrollIntoView({block:'center'});},300);
+}
+h?.snapshot?.(()=>S_);
+h?.ready?h.ready(d=>start(d||{})):start({});
+</script>
+</body>
+</html>
